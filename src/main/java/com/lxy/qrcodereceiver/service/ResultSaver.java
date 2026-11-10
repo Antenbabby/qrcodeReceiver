@@ -1,0 +1,81 @@
+package com.lxy.qrcodereceiver.service;
+
+import com.lxy.qrcodereceiver.core.RestoredPayload;
+import com.lxy.qrcodereceiver.protocol.PayloadType;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
+public final class ResultSaver {
+    private static final DateTimeFormatter STAMP =
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT);
+
+    private final Path outputDir;
+
+    public ResultSaver(Path outputDir) throws IOException {
+        this.outputDir = outputDir.toAbsolutePath().normalize();
+        Files.createDirectories(this.outputDir);
+    }
+
+    public Path outputDir() {
+        return outputDir;
+    }
+
+    public Path save(RestoredPayload payload) throws IOException {
+        Path target = unique(outputDir.resolve(fileName(payload)));
+        Files.write(target, payload.data());
+        return target;
+    }
+
+    private static String fileName(RestoredPayload payload) {
+        String stamp = LocalDateTime.now().format(STAMP);
+        if (payload.type() == PayloadType.TEXT) {
+            return "received-" + stamp + ".txt";
+        }
+        String raw = payload.fileName();
+        if (raw == null || raw.isBlank()) {
+            return "received-" + stamp + ".bin";
+        }
+        String sanitized = sanitize(raw);
+        return sanitized.isEmpty() ? "received-" + stamp + ".bin" : sanitized;
+    }
+
+    static String sanitize(String raw) {
+        String name = raw.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) {
+            name = name.substring(slash + 1);
+        }
+        name = name.replaceAll("[\\p{Cntrl}<>:\"/\\\\|?*]", "_").strip();
+        if (name.equals(".") || name.equals("..")) {
+            return "";
+        }
+        if (name.length() > 200) {
+            int dot = name.lastIndexOf('.');
+            String extension = dot > 0 && name.length() - dot <= 16 ? name.substring(dot) : "";
+            name = name.substring(0, 200 - extension.length()) + extension;
+        }
+        return name;
+    }
+
+    private static Path unique(Path target) {
+        if (!Files.exists(target)) {
+            return target;
+        }
+        String name = target.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) {
+            Path candidate = target.resolveSibling(base + "-" + i + extension);
+            if (!Files.exists(candidate)) {
+                return candidate;
+            }
+        }
+        return target.resolveSibling(base + "-" + System.currentTimeMillis() + extension);
+    }
+}
