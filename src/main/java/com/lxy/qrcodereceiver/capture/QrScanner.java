@@ -28,6 +28,13 @@ public final class QrScanner {
     private static final int MAX_SCALED_PIXELS = 12_000_000;
     private static final int HEAVY_UPSCALE_MAX_PIXELS = 1_500_000;
     private static final int[] UPSCALE_FACTORS = {2, 3};
+    /**
+     * Windows 显示缩放 125% 时，截屏拿到的是“放大 1.25 倍”的物理像素；按 0.8 缩回去
+     * 正好还原发送端在 macOS / 100% 缩放下看到的像素密度。密度过高时二维码模块宽度
+     * 不均，ZXing 反而容易采样失败，所以整张识别不到时补一次 0.8 倍重试。
+     */
+    private static final double REDUCE_FACTOR = 0.8;
+    private static final long REDUCE_MIN_PIXELS = 1_500_000L;
 
     private final QRCodeMultiReader reader = new QRCodeMultiReader();
     private final MultiFormatReader singleReader = new MultiFormatReader();
@@ -65,13 +72,18 @@ public final class QrScanner {
             return List.of(single);
         }
 
+        byte[] reduced = decodeReduced(image);
+        if (reduced != null) {
+            return List.of(reduced);
+        }
+
         long originalPixels = (long) image.getWidth() * image.getHeight();
         for (int factor : UPSCALE_FACTORS) {
             long pixels = originalPixels * factor * factor;
             if (pixels > MAX_SCALED_PIXELS) {
                 continue;
             }
-            BufferedImage scaled = upscale(image, factor);
+            BufferedImage scaled = resample(image, factor);
             fast = fastDecode(scaled, false);
             if (fast != null) {
                 return List.of(fast);
@@ -157,9 +169,38 @@ public final class QrScanner {
         }
     }
 
+    /**
+     * 高分辨率截图（例如 2560x1440）上的二维码有时模块宽度不匀，按 0.8 倍缩小后
+     * 采样网格更规整，识别率反而更高。只在整张图都没识别到、且图片足够大时才做，
+     * 不影响正常路径的耗时。
+     */
+    private byte[] decodeReduced(BufferedImage image) {
+        if ((long) image.getWidth() * image.getHeight() < REDUCE_MIN_PIXELS) {
+            return null;
+        }
+        BufferedImage reduced = resample(image, REDUCE_FACTOR);
+        byte[] frame = fastDecode(reduced, false);
+        if (frame != null) {
+            return frame;
+        }
+        return decodeSingle(reduced);
+    }
+
     private static BufferedImage upscale(BufferedImage source, int factor) {
         int width = source.getWidth() * factor;
         int height = source.getHeight() * factor;
+        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = scaled.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        graphics.drawImage(source, 0, 0, width, height, null);
+        graphics.dispose();
+        return scaled;
+    }
+
+    private static BufferedImage resample(BufferedImage source, double factor) {
+        int width = Math.max(1, (int) Math.round(source.getWidth() * factor));
+        int height = Math.max(1, (int) Math.round(source.getHeight() * factor));
         BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = scaled.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
