@@ -38,4 +38,30 @@ public final class ScreenGrabber {
     public int screenCount() {
         return robots.size();
     }
+
+    /**
+     * macOS 未授予录屏权限时，Robot 不会报错，而是返回全黑图片。
+     * 抽样检查亮度，识别这种静默失败。
+     */
+    public static boolean isLikelyBlank(BufferedImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        if (width == 0 || height == 0) {
+            return true;
+        }
+        int step = Math.max(1, Math.min(width, height) / 64);
+        int[] row = new int[width];
+        for (int y = 0; y < height; y += step) {
+            image.getRGB(0, y, width, 1, row, 0, width);
+            for (int x = 0; x < width; x += step) {
+                int rgb = row[x];
+                int luminance = (((rgb >> 16) & 0xFF) * 306 + ((rgb >> 8) & 0xFF) * 601
+                        + (rgb & 0xFF) * 117) >> 10;
+                if (luminance > 8) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 }

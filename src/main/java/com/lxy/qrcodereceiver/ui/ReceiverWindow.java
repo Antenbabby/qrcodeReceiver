@@ -5,7 +5,9 @@ import com.lxy.qrcodereceiver.capture.ScreenGrabber;
 import com.lxy.qrcodereceiver.cli.Options;
 import com.lxy.qrcodereceiver.core.RestoredPayload;
 import com.lxy.qrcodereceiver.hotkey.HotkeyManager;
+import com.lxy.qrcodereceiver.logging.ReceiverLog;
 import com.lxy.qrcodereceiver.protocol.PayloadType;
+import com.lxy.qrcodereceiver.service.Diagnostics;
 import com.lxy.qrcodereceiver.service.ResultSaver;
 import com.lxy.qrcodereceiver.service.ScanService;
 
@@ -14,8 +16,10 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.WindowConstants;
 import java.awt.AWTException;
 import java.awt.BorderLayout;
@@ -31,19 +35,21 @@ public final class ReceiverWindow extends JFrame {
     private final ScanService scanService;
     private final ResultSaver saver;
     private final HotkeyManager hotkeys;
+    private final ScreenGrabber grabber;
+    private final QrScanner scanner;
     private final JLabel statusLabel = new JLabel("就绪");
     private final JTextArea contentArea = new JTextArea(18, 64);
+    private final JTextArea logArea = new JTextArea(18, 64);
     private final JButton toggleButton = new JButton("开始扫码");
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final ReceiverLog.Sink logSink = this::appendLog;
 
     public ReceiverWindow(Options options) throws AWTException, IOException {
         super("QR 接收端");
         this.saver = new ResultSaver(options.outputDir());
-        this.scanService = new ScanService(
-                new ScreenGrabber(options.region()),
-                new QrScanner(),
-                options.intervalMs(),
-                new UiListener());
+        this.grabber = new ScreenGrabber(options.region());
+        this.scanner = new QrScanner();
+        this.scanService = new ScanService(grabber, scanner, options.intervalMs(), new UiListener());
         this.hotkeys = new HotkeyManager(this::toggleScan, this::scanOnce, this::stopScan);
 
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
@@ -57,15 +63,21 @@ public final class ReceiverWindow extends JFrame {
                 热键: Ctrl+Alt+Q 开始/停止扫码 · Ctrl+Alt+R 扫一次 · Esc 停止
                 输出目录: """ + saver.outputDir() + """
 
+                详细日志见“运行日志”页和输出目录下的 qr-receiver.log。
                 首次在 macOS 使用时，请到“系统设置 → 隐私与安全性”中为终端 / Java
                 开启“屏幕录制”与“辅助功能”权限。
                 """);
 
+        logArea.setEditable(false);
+        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         JButton onceButton = new JButton("扫描一次");
+        JButton diagnoseButton = new JButton("诊断");
         JButton clearButton = new JButton("清空");
         toolbar.add(toggleButton);
         toolbar.add(onceButton);
+        toolbar.add(diagnoseButton);
         toolbar.add(clearButton);
         toolbar.add(statusLabel);
 
@@ -74,11 +86,20 @@ public final class ReceiverWindow extends JFrame {
 
         toggleButton.addActionListener(e -> toggleScan());
         onceButton.addActionListener(e -> scanOnce());
+        diagnoseButton.addActionListener(e -> diagnose());
         clearButton.addActionListener(e -> contentArea.setText(""));
 
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("接收内容", new JScrollPane(contentArea));
+        tabs.addTab("运行日志", new JScrollPane(logArea));
+
         add(toolbar, BorderLayout.NORTH);
-        add(new JScrollPane(contentArea), BorderLayout.CENTER);
+        add(tabs, BorderLayout.CENTER);
         add(hint, BorderLayout.SOUTH);
+
+        ReceiverLog.addSink(logSink);
+        ReceiverLog.info("界面启动，输出目录: " + saver.outputDir());
+        ReceiverLog.info(hotkeyLabel.getText());
 
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -115,6 +136,32 @@ public final class ReceiverWindow extends JFrame {
         scanService.scanOnce();
     }
 
+    private void diagnose() {
+        statusLabel.setText("正在诊断…");
+        new SwingWorker<Diagnostics.Report, Void>() {
+            @Override
+            protected Diagnostics.Report doInBackground() throws Exception {
+                return Diagnostics.capture(grabber, scanner, saver.outputDir());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Diagnostics.Report report = get();
+                    contentArea.setText(report.summary());
+                    contentArea.setCaretPosition(0);
+                    statusLabel.setText(report.captures().isEmpty()
+                            ? "诊断完成：没有可用屏幕"
+                            : "诊断完成，截图已保存");
+                    ReceiverLog.info("诊断完成: " + report.summary().replace('\n', ' '));
+                } catch (Exception e) {
+                    ReceiverLog.error("诊断失败: " + e.getMessage());
+                    statusLabel.setText("诊断失败: " + e.getMessage());
+                }
+            }
+        }.execute();
+    }
+
     private void stopScan() {
         SwingUtilities.invokeLater(() -> {
             scanService.stop();
@@ -126,9 +173,23 @@ public final class ReceiverWindow extends JFrame {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        ReceiverLog.info("界面关闭");
+        ReceiverLog.removeSink(logSink);
         hotkeys.unregister();
         scanService.shutdown();
+        ReceiverLog.close();
         dispose();
+    }
+
+    private void appendLog(String line) {
+        SwingUtilities.invokeLater(() -> {
+            if (logArea.getDocument().getLength() > 300_000) {
+                logArea.replaceRange("", 0, 100_000);
+            }
+            logArea.append(line);
+            logArea.append("\n");
+            logArea.setCaretPosition(logArea.getDocument().getLength());
+        });
     }
 
     private final class UiListener implements ScanService.Listener {
@@ -148,9 +209,12 @@ public final class ReceiverWindow extends JFrame {
             try {
                 saved = saver.save(payload);
             } catch (IOException e) {
-                onError("保存失败: " + e.getMessage());
+                ReceiverLog.error("保存失败: " + e.getMessage());
+                SwingUtilities.invokeLater(() -> statusLabel.setText("保存失败: " + e.getMessage()));
                 return;
             }
+            ReceiverLog.info("接收完成并保存: " + payload.type() + " " + payload.data().length
+                    + "B -> " + saved);
             SwingUtilities.invokeLater(() -> {
                 toggleButton.setText("开始扫码");
                 if (payload.type() == PayloadType.TEXT) {

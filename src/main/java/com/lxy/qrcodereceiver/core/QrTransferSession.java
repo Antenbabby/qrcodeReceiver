@@ -35,11 +35,14 @@ public final class QrTransferSession {
     }
 
     private static final int MAX_RESTORED_BYTES = 256 * 1024 * 1024;
+    private static final int MAX_PENDING_FRAMES = 4096;
 
     private final TreeMap<Integer, byte[]> parts = new TreeMap<>();
+    private final TreeMap<Integer, byte[]> pendingParts = new TreeMap<>();
     private MetaFrame meta;
     private String signature;
     private boolean complete;
+    private int pendingTotal = -1;
 
     public synchronized FeedResult accept(byte[] frameBytes) {
         if (complete) {
@@ -57,6 +60,8 @@ public final class QrTransferSession {
 
     public synchronized void reset() {
         resetState();
+        pendingParts.clear();
+        pendingTotal = -1;
     }
 
     public synchronized boolean isComplete() {
@@ -69,7 +74,8 @@ public final class QrTransferSession {
             if (incoming.totalFrames() == 1 && incoming.payload().length > 0) {
                 return restore(incoming.payload());
             }
-            return result(Status.PROGRESS, "重复的元信息帧", parts.size(), incoming.totalFrames());
+            FeedResult completed = tryComplete();
+            return completed != null ? completed : progress();
         }
         if (meta != null) {
             resetState();
@@ -77,7 +83,20 @@ public final class QrTransferSession {
         meta = incoming;
         signature = incomingSignature;
 
+        int cached = 0;
+        if (pendingTotal == incoming.totalFrames()) {
+            for (var entry : pendingParts.entrySet()) {
+                if (entry.getKey() >= 1 && entry.getKey() <= incoming.totalFrames()) {
+                    parts.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+            }
+            cached = parts.size();
+        }
+        pendingParts.clear();
+        pendingTotal = -1;
+
         if (incoming.totalFrames() == 1) {
+            parts.clear();
             if (incoming.payload().length == 0) {
                 if (!incoming.zstd() && incoming.compressedLength() == 0) {
                     return restore(new byte[0]);
@@ -86,13 +105,32 @@ public final class QrTransferSession {
             }
             return restore(incoming.payload());
         }
-        return result(Status.PROGRESS,
-                "收到元信息帧，共 " + incoming.totalFrames() + " 帧", 0, incoming.totalFrames());
+
+        FeedResult completed = tryComplete();
+        if (completed != null) {
+            return completed;
+        }
+        long receivedBytes = payloadBytes();
+        long totalBytes = incoming.compressedLength();
+        String message = cached > 0
+                ? "收到元信息帧，已并入 " + cached + " 个数据帧（载荷 "
+                + receivedBytes + (totalBytes >= 0 ? "/" + totalBytes : "") + " 字节）"
+                : "收到元信息帧，共 " + incoming.totalFrames() + " 帧";
+        return result(Status.PROGRESS, message, parts.size(), incoming.totalFrames());
     }
 
     private FeedResult acceptData(DataFrame frame) {
         if (meta == null) {
-            return result(Status.IGNORED, "数据帧先于元信息帧到达，已忽略", 0, 0);
+            if (pendingTotal != -1 && pendingTotal != frame.total()) {
+                pendingParts.clear();
+            }
+            pendingTotal = frame.total();
+            if (pendingParts.size() < MAX_PENDING_FRAMES) {
+                pendingParts.putIfAbsent(frame.sequence(), frame.payload());
+            }
+            return result(Status.IGNORED,
+                    "数据帧先于元信息帧到达，已缓存 seq=" + frame.sequence() + "/" + frame.total(),
+                    pendingParts.size(), frame.total());
         }
         if (meta.totalFrames() == 1) {
             return result(Status.IGNORED, "单帧传输不需要数据帧，已忽略", 1, 1);
@@ -107,24 +145,78 @@ public final class QrTransferSession {
         }
 
         parts.put(frame.sequence(), frame.payload());
-        if (parts.size() < meta.totalFrames()) {
-            return result(Status.PROGRESS,
-                    "已接收 " + parts.size() + "/" + meta.totalFrames() + " 帧",
-                    parts.size(), meta.totalFrames());
+        FeedResult completed = tryComplete();
+        return completed != null ? completed : progress();
+    }
+
+    private FeedResult tryComplete() {
+        if (meta == null || parts.isEmpty()) {
+            return null;
         }
-        if (parts.firstKey() != 1 || parts.lastKey() != meta.totalFrames()) {
+        long compressedLength = meta.compressedLength();
+        long receivedBytes = payloadBytes();
+        if (compressedLength >= 0) {
+            if (receivedBytes < compressedLength) {
+                return null;
+            }
+            if (receivedBytes > compressedLength) {
+                return fail("数据帧载荷总长 " + receivedBytes
+                        + " 超过声明 z=" + compressedLength);
+            }
+        } else if (!hasAllFramesForUnknownLength()) {
+            return null;
+        }
+        if (!hasContiguousSequences()) {
             return fail("帧序号不连续");
         }
-
         byte[] assembled = assemble();
         if (assembled == null) {
             return fail("拼包结果超过上限 " + MAX_RESTORED_BYTES + " 字节");
         }
-        long compressedLength = meta.compressedLength();
         if (compressedLength >= 0 && assembled.length != compressedLength) {
             return fail("拼包长度 " + assembled.length + " 与声明 z=" + compressedLength + " 不一致");
         }
         return restore(assembled);
+    }
+
+    private boolean hasAllFramesForUnknownLength() {
+        int total = meta.totalFrames();
+        if (parts.size() == total && parts.firstKey() == 1 && parts.lastKey() == total) {
+            return true;
+        }
+        return total > 1
+                && parts.size() == total - 1
+                && parts.firstKey() == 2
+                && parts.lastKey() == total;
+    }
+
+    private boolean hasContiguousSequences() {
+        int expected = parts.firstKey();
+        for (int sequence : parts.keySet()) {
+            if (sequence != expected) {
+                return false;
+            }
+            expected++;
+        }
+        return true;
+    }
+
+    private long payloadBytes() {
+        long total = 0;
+        for (byte[] payload : parts.values()) {
+            total += payload.length;
+        }
+        return total;
+    }
+
+    private FeedResult progress() {
+        long receivedBytes = payloadBytes();
+        long totalBytes = meta.compressedLength();
+        String message = totalBytes >= 0
+                ? "已接收 " + parts.size() + " 个数据帧，载荷 "
+                + receivedBytes + "/" + totalBytes + " 字节"
+                : "已接收 " + parts.size() + "/" + meta.totalFrames() + " 帧";
+        return result(Status.PROGRESS, message, parts.size(), meta.totalFrames());
     }
 
     private byte[] assemble() {

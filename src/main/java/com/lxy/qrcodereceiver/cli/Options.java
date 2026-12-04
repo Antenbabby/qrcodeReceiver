@@ -14,7 +14,7 @@ public record Options(
         boolean hotkeys,
         boolean help) {
 
-    private static final long DEFAULT_INTERVAL_MS = 800;
+    private static final long DEFAULT_INTERVAL_MS = 300;
 
     public static Options parse(String[] args) {
         Path outputDir = Path.of("received");
@@ -62,7 +62,7 @@ public record Options(
 
                 选项:
                   --out <目录>        输出目录（默认: ./received）
-                  --interval <毫秒>   连续扫码间隔（默认: 800，最小 100）
+                  --interval <毫秒>   连续扫码间隔（默认: 300，最小 100）
                   --region <x,y,w,h>  只扫描指定屏幕区域
                   --once              只截屏一次后退出（不启动界面与快捷键）
                   --image <文件>      从图片文件解码，可重复指定；指定后不启动界面

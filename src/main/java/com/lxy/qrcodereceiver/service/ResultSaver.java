@@ -1,6 +1,7 @@
 package com.lxy.qrcodereceiver.service;
 
 import com.lxy.qrcodereceiver.core.RestoredPayload;
+import com.lxy.qrcodereceiver.logging.ReceiverLog;
 import com.lxy.qrcodereceiver.protocol.PayloadType;
 
 import java.io.IOException;
@@ -26,8 +27,22 @@ public final class ResultSaver {
     }
 
     public Path save(RestoredPayload payload) throws IOException {
-        Path target = unique(outputDir.resolve(fileName(payload)));
+        String name = fileName(payload);
+        Path target = unique(outputDir.resolve(name));
         Files.write(target, payload.data());
+        ReceiverLog.info("写入文件: " + target + " (" + payload.type() + ", "
+                + payload.data().length + " 字节)");
+        if (payload.type() == PayloadType.FILE) {
+            if (payload.fileName() == null || payload.fileName().isBlank()) {
+                ReceiverLog.warn("META 未提供文件名，已使用 " + target.getFileName());
+            } else {
+                String sanitized = sanitize(payload.fileName());
+                if (!sanitized.equals(payload.fileName())) {
+                    ReceiverLog.warn("文件名已清理: \"" + payload.fileName()
+                            + "\" -> \"" + target.getFileName() + "\"");
+                }
+            }
+        }
         return target;
     }
 

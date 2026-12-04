@@ -1,5 +1,6 @@
 package com.lxy.qrcodereceiver.protocol;
 
+import com.github.luben.zstd.Zstd;
 import com.lxy.qrcodereceiver.TestFrames;
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +89,51 @@ class FrameParserTest {
         Frame parsed = FrameParser.parse(TestFrames.data(4, 3, new byte[]{1}));
 
         assertInstanceOf(InvalidFrame.class, parsed);
+    }
+
+    @Test
+    void parsesCompactSenderMeta() {
+        MetaFrame meta = assertInstanceOf(MetaFrame.class,
+                FrameParser.parse(TestFrames.senderSampleFrame()));
+
+        assertEquals(PayloadType.TEXT, meta.type());
+        assertTrue(meta.zstd());
+        assertEquals(3, meta.originalLength());
+        assertEquals(12, meta.compressedLength());
+        assertEquals(1, meta.totalFrames());
+        assertEquals(StandardCharsets.UTF_8, meta.charset());
+        assertArrayEquals(new byte[]{
+                0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0x20, 0x03, 0x19, 0x00, 0x00,
+                0x31, 0x31, 0x31
+        }, meta.payload());
+    }
+
+    @Test
+    void parsesCompactFileMetaWithShorthandFields() {
+        byte[] content = new byte[]{1, 2, 3};
+        byte[] compressed = Zstd.compress(content);
+        String header = "M\nt=f\nc=z\nr=3\nz=" + compressed.length
+                + "\nn=1\ne=u\nf=报告.txt\n";
+        byte[] frame = TestFrames.concat(header.getBytes(StandardCharsets.UTF_8), compressed);
+
+        MetaFrame meta = assertInstanceOf(MetaFrame.class, FrameParser.parse(frame));
+
+        assertEquals(PayloadType.FILE, meta.type());
+        assertEquals("报告.txt", meta.fileName());
+        assertEquals(3, meta.originalLength());
+        assertArrayEquals(compressed, meta.payload());
+    }
+
+    @Test
+    void parsesDataFrameWithNewlineBeforePayload() {
+        byte[] payload = "abc".getBytes(StandardCharsets.ISO_8859_1);
+        byte[] frame = TestFrames.concat("D|2|3\n".getBytes(StandardCharsets.ISO_8859_1), payload);
+
+        DataFrame data = assertInstanceOf(DataFrame.class, FrameParser.parse(frame));
+
+        assertEquals(2, data.sequence());
+        assertEquals(3, data.total());
+        assertArrayEquals(payload, data.payload());
     }
 
     @Test

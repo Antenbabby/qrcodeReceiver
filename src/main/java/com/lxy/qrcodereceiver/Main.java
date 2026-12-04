@@ -6,7 +6,9 @@ import com.lxy.qrcodereceiver.cli.Options;
 import com.lxy.qrcodereceiver.core.QrTransferSession;
 import com.lxy.qrcodereceiver.core.QrTransferSession.FeedResult;
 import com.lxy.qrcodereceiver.core.RestoredPayload;
+import com.lxy.qrcodereceiver.logging.ReceiverLog;
 import com.lxy.qrcodereceiver.protocol.FrameParser;
+import com.lxy.qrcodereceiver.protocol.FrameSummary;
 import com.lxy.qrcodereceiver.protocol.PayloadType;
 import com.lxy.qrcodereceiver.service.ResultSaver;
 import com.lxy.qrcodereceiver.ui.ReceiverWindow;
@@ -45,6 +47,11 @@ public final class Main {
             out.println(Options.usage());
             return;
         }
+        ReceiverLog.useFile(options.outputDir().resolve("qr-receiver.log"));
+        ReceiverLog.info("启动: 输出目录=" + options.outputDir().toAbsolutePath()
+                + "，间隔=" + options.intervalMs() + "ms"
+                + "，once=" + options.once()
+                + "，图片数=" + options.images().size());
         if (!options.images().isEmpty()) {
             System.exit(runImages(options, out));
         }
@@ -74,12 +81,14 @@ public final class Main {
             try {
                 BufferedImage image = ImageIO.read(imagePath.toFile());
                 if (image == null) {
-                    System.err.println("不是可识别的图片: " + imagePath);
+                    ReceiverLog.error("不是可识别的图片: " + imagePath);
                 } else {
+                    ReceiverLog.info("读取图片: " + imagePath + " (" + image.getWidth()
+                            + "x" + image.getHeight() + ")");
                     images.add(image);
                 }
             } catch (IOException e) {
-                System.err.println("读取图片失败: " + imagePath + " (" + e.getMessage() + ")");
+                ReceiverLog.error("读取图片失败: " + imagePath + " (" + e.getMessage() + ")");
             }
         }
         if (images.isEmpty()) {
@@ -93,10 +102,16 @@ public final class Main {
         try {
             images = new ScreenGrabber(options.region()).capture();
         } catch (AWTException | SecurityException e) {
-            System.err.println("无法截屏: " + e.getMessage());
-            System.err.println("macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”为终端 / Java 授权。");
+            ReceiverLog.error("无法截屏: " + e.getMessage());
+            ReceiverLog.error("macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”为终端 / Java 授权。");
             return 1;
         }
+        if (images.isEmpty() || images.stream().allMatch(ScreenGrabber::isLikelyBlank)) {
+            ReceiverLog.error("截屏结果为全黑：macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”"
+                    + "为当前宿主应用（如 Claude / Terminal / IDE）授权，然后退出并重新打开该应用。");
+            return 1;
+        }
+        ReceiverLog.info("截取到 " + images.size() + " 个屏幕");
         return finish(images, options, out);
     }
 
@@ -114,26 +129,34 @@ public final class Main {
         int framesSeen = 0;
         for (BufferedImage image : images) {
             for (byte[] frame : scanner.scan(image)) {
+                ReceiverLog.info("识别到二维码: " + FrameSummary.describe(frame));
                 if (!FrameParser.hasFramePrefix(frame)) {
                     continue;
                 }
                 framesSeen++;
                 FeedResult result = session.accept(frame);
                 switch (result.status()) {
-                    case IGNORED -> {
+                    case IGNORED -> ReceiverLog.info("忽略帧: " + result.message());
+                    case PROGRESS -> {
+                        ReceiverLog.info("组包进度 " + result.receivedFrames() + "/"
+                                + result.totalFrames() + " - " + result.message());
+                        out.println("进度: " + result.receivedFrames() + "/"
+                                + result.totalFrames() + " - " + result.message());
                     }
-                    case PROGRESS -> out.println("进度: " + result.receivedFrames() + "/"
-                            + result.totalFrames() + " - " + result.message());
-                    case ERROR -> System.err.println("错误: " + result.message());
+                    case ERROR -> ReceiverLog.error("组包错误: " + result.message());
                     case COMPLETE -> {
+                        ReceiverLog.info("组包完成: " + result.payload().type() + " "
+                                + result.payload().data().length + "B");
                         return saveAndPrint(result.payload(), saver, out);
                     }
                 }
             }
         }
-        System.err.println(framesSeen == 0
-                ? "未找到二维码"
-                : "未收到完整数据，请补充其余帧后重试");
+        if (framesSeen == 0) {
+            ReceiverLog.warn("未找到协议二维码");
+        } else {
+            ReceiverLog.warn("未收到完整数据，请补充其余帧后重试");
+        }
         return 2;
     }
 
@@ -142,9 +165,11 @@ public final class Main {
         try {
             saved = saver.save(payload);
         } catch (IOException e) {
-            System.err.println("保存失败: " + e.getMessage());
+            ReceiverLog.error("保存失败: " + e.getMessage());
             return 1;
         }
+        ReceiverLog.info("已保存: " + saved + " (" + payload.type() + ", "
+                + payload.data().length + " 字节)");
         out.println("接收完成: " + (payload.type() == PayloadType.TEXT ? "文本" : "文件")
                 + "，原始长度 " + payload.data().length + " 字节");
         if (payload.type() == PayloadType.TEXT) {

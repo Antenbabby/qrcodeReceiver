@@ -17,7 +17,7 @@ class OptionsTest {
         Options options = Options.parse(new String[0]);
 
         assertEquals(Path.of("received"), options.outputDir());
-        assertEquals(800, options.intervalMs());
+        assertEquals(300, options.intervalMs());
         assertTrue(options.hotkeys());
         assertFalse(options.once());
         assertTrue(options.images().isEmpty());

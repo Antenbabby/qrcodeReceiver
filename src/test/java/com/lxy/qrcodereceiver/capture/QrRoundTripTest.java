@@ -38,6 +38,28 @@ class QrRoundTripTest {
     }
 
     @Test
+    void decodesInvertedQrImage() throws Exception {
+        String text = "反色二维码测试";
+        byte[] original = text.getBytes(StandardCharsets.UTF_8);
+        byte[] compressed = Zstd.compress(original);
+        byte[] frame = TestFrames.meta(PayloadType.TEXT, true, original.length, compressed.length,
+                1, "UTF-8", null, compressed);
+        BufferedImage normal = QrImages.encode(frame, 640);
+        BufferedImage inverted = new BufferedImage(normal.getWidth(), normal.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < normal.getHeight(); y++) {
+            for (int x = 0; x < normal.getWidth(); x++) {
+                inverted.setRGB(x, y, normal.getRGB(x, y) ^ 0xFFFFFF);
+            }
+        }
+
+        List<byte[]> scanned = new QrScanner().scan(inverted);
+
+        assertFalse(scanned.isEmpty(), "反色二维码应能识别");
+        assertArrayEquals(frame, scanned.get(0));
+    }
+
+    @Test
     void ignoresImageWithoutQrCode() {
         BufferedImage blank = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
 

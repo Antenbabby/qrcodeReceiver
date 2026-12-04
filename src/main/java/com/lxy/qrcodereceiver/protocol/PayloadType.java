@@ -11,8 +11,8 @@ public enum PayloadType {
             return null;
         }
         return switch (token.strip().toLowerCase(Locale.ROOT)) {
-            case "text", "txt" -> TEXT;
-            case "file", "bin", "binary" -> FILE;
+            case "t", "text", "txt" -> TEXT;
+            case "f", "file", "bin", "binary" -> FILE;
             default -> null;
         };
     }
