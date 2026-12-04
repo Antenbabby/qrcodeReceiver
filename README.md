@@ -134,6 +134,21 @@ mvnw.cmd package
 "%JAVA_HOME%\bin\java.exe" -Dfile.encoding=UTF-8 -jar target\qrcode-receiver.jar
 ```
 
+#### 下载即用（发布包）
+
+Releases 里的 `qrcode-receiver-<版本>.zip` 解压后就是可运行目录：
+
+```
+qrcode-receiver-0.1.0/
+├── qrcode-receiver.jar           已打包的程序
+├── 启动二维码接收端.cmd          Windows 双击启动
+├── 启动二维码接收端.command      macOS 双击启动
+├── 使用说明.txt
+└── README.md
+```
+
+只需要 **Java 17+**，不需要 Maven、不需要 JDK 编译。两个启动脚本会优先使用同目录下的 `qrcode-receiver.jar`；在源码仓库里运行时则回退到 `target/` 并在缺失时自动打包。
+
 ## 命令行选项
 
 ```bash

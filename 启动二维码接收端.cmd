@@ -5,7 +5,9 @@ chcp 65001 >nul 2>&1
 cd /d "%~dp0"
 title QR Receiver
 
+rem Release layout: jar next to this script. Source checkout: jar under target\, built on demand.
 set "JAR=target\qrcode-receiver.jar"
+if exist "%~dp0qrcode-receiver.jar" set "JAR=%~dp0qrcode-receiver.jar"
 
 call :find_java
 if not defined JAVA_BIN (
@@ -25,9 +27,16 @@ if not defined JAVA_OK (
 )
 
 if not exist "%JAR%" (
+  if not exist "%~dp0mvnw.cmd" (
+    echo.
+    echo qrcode-receiver.jar was not found next to this script.
+    echo Please extract the whole release archive before running it.
+    pause
+    exit /b 1
+  )
   echo [1/2] First run: building the jar with Java %JAVA_VERSION%, this may take a minute...
   for %%J in ("%JAVA_BIN%") do set "JAVA_HOME=%%~dpJ.."
-  call mvnw.cmd -q -DskipTests package
+  call "%~dp0mvnw.cmd" -q -DskipTests package
   if errorlevel 1 (
     echo.
     echo Build failed. Run "mvnw.cmd package" in this folder to see the full log.
