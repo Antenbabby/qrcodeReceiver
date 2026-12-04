@@ -53,7 +53,8 @@ set "EXITCODE=%ERRORLEVEL%"
 if not "%EXITCODE%"=="0" (
   echo.
   echo The receiver exited with code %EXITCODE%. See qr-receiver.log in your Downloads folder for details.
-  pause
+  rem 双击启动时停一下让用户看到报错；带命令行参数时（如 --once）直接返回。
+  if "%~1"=="" pause
 )
 exit /b %EXITCODE%
 
