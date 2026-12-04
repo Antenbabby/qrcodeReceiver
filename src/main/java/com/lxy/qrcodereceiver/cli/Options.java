@@ -1,6 +1,7 @@
 package com.lxy.qrcodereceiver.cli;
 
 import com.lxy.qrcodereceiver.capture.ScreenGrabber;
+import com.lxy.qrcodereceiver.platform.Platform;
 
 import java.awt.Rectangle;
 import java.nio.file.Path;
@@ -20,7 +21,7 @@ public record Options(
     private static final long DEFAULT_INTERVAL_MS = 300;
 
     public static Options parse(String[] args) {
-        Path outputDir = Path.of("received");
+        Path outputDir = Platform.downloadsDirectory();
         long intervalMs = DEFAULT_INTERVAL_MS;
         Rectangle region = null;
         boolean once = false;
@@ -68,7 +69,7 @@ public record Options(
                   java -jar qrcode-receiver.jar [选项]
 
                 选项:
-                  --out <目录>        输出目录（默认: ./received）
+                  --out <目录>        输出目录（默认: 系统下载目录）
                   --interval <毫秒>   连续扫码间隔（默认: 300，最小 100）
                   --region <x,y,w,h>  只扫描指定屏幕区域（Windows 原生截屏按物理像素）
                   --once              只截屏一次后退出（不启动界面与快捷键）

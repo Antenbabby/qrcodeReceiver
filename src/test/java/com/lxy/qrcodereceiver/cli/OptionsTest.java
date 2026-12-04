@@ -1,6 +1,7 @@
 package com.lxy.qrcodereceiver.cli;
 
 import com.lxy.qrcodereceiver.capture.ScreenGrabber;
+import com.lxy.qrcodereceiver.platform.Platform;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Rectangle;
@@ -17,12 +18,26 @@ class OptionsTest {
     void usesDefaults() {
         Options options = Options.parse(new String[0]);
 
-        assertEquals(Path.of("received"), options.outputDir());
+        assertEquals(Platform.downloadsDirectory(), options.outputDir());
         assertEquals(300, options.intervalMs());
         assertTrue(options.hotkeys());
         assertFalse(options.once());
         assertTrue(options.images().isEmpty());
         assertEquals(ScreenGrabber.Mode.AUTO, options.capture());
+    }
+
+    @Test
+    void defaultOutputDirIsTheSystemDownloadsFolder() {
+        Path downloads = Options.parse(new String[0]).outputDir();
+
+        assertTrue(downloads.isAbsolute(), "默认输出目录应为绝对路径: " + downloads);
+        assertEquals(Platform.downloadsDirectory(), downloads);
+    }
+
+    @Test
+    void outOptionOverridesDownloadsFolder() {
+        assertEquals(Path.of("out"), Options.parse(new String[]{"--out", "out"}).outputDir());
+        assertEquals(Path.of("D:\\data"), Options.parse(new String[]{"--out=D:\\data"}).outputDir());
     }
 
     @Test

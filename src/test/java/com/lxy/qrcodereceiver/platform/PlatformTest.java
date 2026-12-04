@@ -56,4 +56,15 @@ class PlatformTest {
             assertTrue(hint.contains("系统设置"));
         }
     }
+
+    @Test
+    void downloadsDirectoryIsAnAbsolutePath() {
+        var downloads = Platform.downloadsDirectory();
+
+        assertTrue(downloads.isAbsolute(), "下载目录应为绝对路径: " + downloads);
+        assertFalse(downloads.toString().isBlank());
+        assertFalse(downloads.getFileName().toString().contains(":"), "不应残留未展开的环境变量: " + downloads);
+        // 同一进程内应稳定（缓存后不会因为调用次数变化）
+        assertTrue(downloads.equals(Platform.downloadsDirectory()));
+    }
 }

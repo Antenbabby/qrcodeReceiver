@@ -1,5 +1,7 @@
 package com.lxy.qrcodereceiver.platform;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -17,6 +19,7 @@ public final class Platform {
     }
 
     private static final Os CURRENT = detect();
+    private static volatile Path downloadsCache;
 
     private Platform() {
     }
@@ -93,6 +96,38 @@ public final class Platform {
             case LINUX -> "Linux 下请确认当前会话允许程序读取屏幕（X11 一般可以，Wayland 可能受限）。";
             case OTHER -> "请确认当前会话允许程序读取屏幕与注册全局快捷键。";
         };
+    }
+
+    /**
+     * 系统“下载”目录：接收到的文件默认保存到这里。
+     *
+     * <p>Windows 读取注册表里的 Downloads 已知文件夹，用户把下载目录重定向到其他磁盘时
+     * 也能跟随；macOS / Linux 使用 {@code ~/Downloads}。
+     */
+    public static Path downloadsDirectory() {
+        Path cached = downloadsCache;
+        if (cached != null) {
+            return cached;
+        }
+        Path home = Path.of(System.getProperty("user.home", "."));
+        Path resolved = null;
+        if (CURRENT == Os.WINDOWS) {
+            try {
+                resolved = WindowsKnownFolders.downloads();
+            } catch (RuntimeException | LinkageError ignored) {
+                // JNA 不可用或注册表读取失败时退回默认位置
+            }
+        }
+        if (resolved != null && resolved.getRoot() != null
+                && !Files.exists(resolved.getRoot())) {
+            // 下载目录被重定向到暂时未挂载的磁盘时，退回用户目录，避免启动即失败。
+            resolved = null;
+        }
+        if (resolved == null) {
+            resolved = home.resolve("Downloads");
+        }
+        downloadsCache = resolved;
+        return resolved;
     }
 
     private static Os detect() {

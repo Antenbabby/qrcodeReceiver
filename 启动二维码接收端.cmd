@@ -1,5 +1,5 @@
 @echo off
-rem Double-click launcher for Windows. Logs also go to received\qr-receiver.log.
+rem Double-click launcher for Windows. Received files and logs go to the system Downloads folder.
 setlocal EnableExtensions
 chcp 65001 >nul 2>&1
 cd /d "%~dp0"
@@ -43,7 +43,7 @@ echo.
 set "EXITCODE=%ERRORLEVEL%"
 if not "%EXITCODE%"=="0" (
   echo.
-  echo The receiver exited with code %EXITCODE%. See received\qr-receiver.log for details.
+  echo The receiver exited with code %EXITCODE%. See qr-receiver.log in your Downloads folder for details.
   pause
 )
 exit /b %EXITCODE%

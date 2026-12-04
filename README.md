@@ -125,7 +125,7 @@ java -jar target/qrcode-receiver.jar
 
 1. 脚本先找 Java：`JAVA_HOME` → `PATH` → `%USERPROFILE%\.jdks`、`%ProgramFiles%\Eclipse Adoptium` 等常见安装位置，要求 17 及以上；
 2. jar 不存在时自动调用 `mvnw.cmd -DskipTests package` 打包，并把找到的 JDK 作为 `JAVA_HOME` 传给 Maven；
-3. 用 UTF-8 控制台参数启动程序，日志同时写入 `received\qr-receiver.log`。
+3. 用 UTF-8 控制台参数启动程序，日志同时写入系统下载目录下的 `qr-receiver.log`。
 
 Windows 下**不需要**授权录屏或辅助功能。若要固定用某个 JDK，先 `set JAVA_HOME=C:\path\to\jdk`，或直接运行：
 
@@ -142,7 +142,7 @@ java -jar target/qrcode-receiver.jar --help
 
 | 选项 | 说明 |
 | --- | --- |
-| `--out <目录>` | 输出目录，默认 `./received` |
+| `--out <目录>` | 输出目录，默认**系统下载目录**（Windows 读注册表的 Downloads 已知文件夹，可能被重定向到其他盘；macOS 为 `~/Downloads`） |
 | `--interval <毫秒>` | 连续扫码间隔，默认 300，范围 100–60000 |
 | `--region <x,y,w,h>` | 只扫描指定屏幕区域；Windows 原生截屏按**物理像素**解释 |
 | `--once` | 截屏一次后退出，不启动界面与快捷键 |
