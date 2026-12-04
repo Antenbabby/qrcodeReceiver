@@ -4,6 +4,8 @@
 
 接收链路可概括为：**扫码 → 组包 → 解压 → 还原**。
 
+支持 macOS 与 Windows：macOS 走 Java Robot 截屏（需要录屏权限），Windows 走 GDI 原生截屏（物理像素，显示缩放不是 100% 时也能拿到原始分辨率），截屏不可用时自动退回 Java Robot。
+
 ## 功能
 
 - 全局快捷键触发，无需切换窗口：
@@ -84,6 +86,13 @@ D|序号|总帧数|<载荷>
 ./mvnw package
 ```
 
+Windows（PowerShell / cmd）：
+
+```bat
+mvnw.cmd test
+mvnw.cmd package
+```
+
 产物：`target/qrcode-receiver.jar`（含依赖的可执行 fat jar）。
 
 ## 运行
@@ -110,6 +119,21 @@ java -jar target/qrcode-receiver.jar
 
 授权后需要完全退出并重开 Terminal。若界面提示“截屏结果为全黑”，就是还缺屏幕录制权限。
 
+#### 双击启动（Windows）
+
+项目根目录提供 `启动二维码接收端.cmd`，双击即可启动：
+
+1. 脚本先找 Java：`JAVA_HOME` → `PATH` → `%USERPROFILE%\.jdks`、`%ProgramFiles%\Eclipse Adoptium` 等常见安装位置，要求 17 及以上；
+2. jar 不存在时自动调用 `mvnw.cmd -DskipTests package` 打包，并把找到的 JDK 作为 `JAVA_HOME` 传给 Maven；
+3. 用 UTF-8 控制台参数启动程序，日志同时写入 `received\qr-receiver.log`。
+
+Windows 下**不需要**授权录屏或辅助功能。若要固定用某个 JDK，先 `set JAVA_HOME=C:\path\to\jdk`，或直接运行：
+
+```bat
+mvnw.cmd package
+"%JAVA_HOME%\bin\java.exe" -Dfile.encoding=UTF-8 -jar target\qrcode-receiver.jar
+```
+
 ## 命令行选项
 
 ```bash
@@ -120,9 +144,10 @@ java -jar target/qrcode-receiver.jar --help
 | --- | --- |
 | `--out <目录>` | 输出目录，默认 `./received` |
 | `--interval <毫秒>` | 连续扫码间隔，默认 300，范围 100–60000 |
-| `--region <x,y,w,h>` | 只扫描指定屏幕区域 |
+| `--region <x,y,w,h>` | 只扫描指定屏幕区域；Windows 原生截屏按**物理像素**解释 |
 | `--once` | 截屏一次后退出，不启动界面与快捷键 |
 | `--image <文件>` | 从图片解码，可重复指定；指定后不启动界面 |
+| `--capture <模式>` | `auto`（默认）/ `robot` / `native`；Windows 默认 `native`，macOS 只有 `robot` |
 | `--no-hotkey` | 不注册全局快捷键 |
 | `-h`, `--help` | 显示帮助 |
 
@@ -158,10 +183,10 @@ java -jar target/qrcode-receiver.jar --once
 
 1. 查看“运行日志”页或 `qr-receiver.log`，确认是否识别到 META/DATA 帧，以及组包进度。
 2. 点击界面上的 **诊断** 按钮：它会保存当前截屏到输出目录，并显示识别到的二维码数量与类型。
-3. 打开保存的 `diagnostic-*.png` 核对：如果截图全黑，是录屏权限未生效；如果二维码不在截图里，说明它被遮挡、在另一个桌面/空间，或在未捕获的位置。
+3. 打开保存的 `diagnostic-*.png` 核对：如果截图全黑，说明系统没有把画面交给程序（macOS 是缺录屏权限，Windows 见下节）；如果二维码不在截图里，说明它被遮挡、在另一个桌面/空间，或在未捕获的位置。
 4. 确认二维码完整可见，并尽量放大显示；密集二维码建议显示尺寸不小于 400px。
 5. 如果二维码窗口在其他桌面或全屏空间，切回该空间后直接按 `Ctrl+Alt+R`，不要先点击接收端窗口。
-6. 从 IDEA / Terminal 启动时，录屏权限要授予对应的宿主应用，授权后需完全退出并重新打开该应用。
+6. 从 IDEA / Terminal 启动时，macOS 的录屏权限要授予对应的宿主应用，授权后需完全退出并重新打开该应用。
 
 ## macOS 权限
 
@@ -172,6 +197,41 @@ java -jar target/qrcode-receiver.jar --once
 
 若全局快捷键注册失败，窗口按钮仍可正常使用。
 
+## Windows 说明
+
+Windows 不需要任何系统授权，但有几个与显示相关的差异，程序已经做了处理：
+
+### 截屏：原生物理像素
+
+Java 自带的 `Robot` 截屏会跟随 Windows 的显示缩放。2560x1440、缩放 125% 的屏幕经 `Robot` 截出来只有 2048x1152，二维码模块被重采样模糊，小二维码识别率会明显下降。
+
+因此 Windows 下默认使用 GDI 的 `BitBlt` 直接读屏幕设备上下文，得到**物理像素**截图（上例就是 2560x1440），与 Java 的 UI 缩放无关。启动日志会打印：
+
+```
+截屏方式: Windows 原生截屏（GDI 物理像素，1 个屏幕）
+截取到 1 个屏幕（2560x1440）
+```
+
+如果原生截屏不可用（缺 JNA、锁屏、远程会话、驱动异常），程序会打印一行警告并自动退回 `Robot`，功能不受影响，只是高缩放下分辨率会降低。也可以用 `--capture robot` 强制走 `Robot`、用 `--capture native` 强制要求原生（失败即报错）。
+
+高 DPI 下物理像素截图会把二维码“放大 1.25 倍”，模块宽度不均时 ZXing 偶尔采样失败：整张图都没识别到时会自动按 0.8 倍缩小重试一次，等价于还原发送端在 100% 缩放下看到的像素密度。
+
+### `--region` 用物理像素
+
+因为截图是物理像素，Windows 下 `--region x,y,w,h` 也按物理像素计算。多显示器时使用虚拟桌面坐标：主屏左上角是 `(0,0)`，左侧或上方的副屏可能出现负坐标。可以先跑一次 `--once`，看日志里的截图尺寸，再按比例换算。
+
+### 全局快捷键
+
+`Ctrl+Alt+Q` / `Ctrl+Alt+R` / `Esc` 通过 JNativeHook 安装全局键盘钩子实现。如果快捷键没反应，常见原因是：
+
+- 被输入法、显卡驱动、录屏或远程控制软件占用（可先换一组键或改用窗口按钮）；
+- 程序以普通权限运行，而目标窗口以管理员运行（钩子只对同一权限级别生效）；
+- 运行在受保护的桌面（UAC 提示、锁屏界面）上。
+
+### 控制台编码
+
+`启动二维码接收端.cmd` 会执行 `chcp 65001` 并传入 UTF-8 参数，中文日志可以正常显示。直接 `java -jar` 时若控制台是 GBK，可能看到乱码，可先执行 `chcp 65001` 或改用启动脚本。
+
 ## 目录结构
 
 ```
@@ -180,7 +240,8 @@ src/main/java/com/lxy/qrcodereceiver/
 ├── cli/Options.java        命令行参数
 ├── protocol/               META/D 帧解析
 ├── core/                   组包状态机、zstd 解压、还原
-├── capture/                截屏、二维码识别
+├── capture/                截屏（Robot / Windows GDI）、二维码识别
+├── platform/               平台判断与各平台的授权 / 排障文案
 ├── service/                连续扫码服务、结果落盘
 ├── hotkey/                 全局快捷键
 └── ui/                     Swing 接收窗口
@@ -192,3 +253,5 @@ src/main/java/com/lxy/qrcodereceiver/
 - 数据帧先于 META 到达时会先缓存，收到 META 后按总帧数匹配并入
 - 连续扫码默认 300ms 一次，并优先走快速识别路径；大文件多帧传输建议使用“开始扫码”而不是“扫描一次”
 - 文本内容会同时写入输出目录，便于追溯
+- Windows 下文件名会额外避开 `CON` / `NUL` / `COM1` 等保留设备名，并去掉结尾的点和空格（macOS 不受影响）
+- Windows 原生截屏依赖 JNA（已打包进 jar），运行时会释放 `jnidispatch.dll`；若被杀毒软件拦截，会自动退回 `Robot`

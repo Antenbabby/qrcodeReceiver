@@ -1,5 +1,7 @@
 package com.lxy.qrcodereceiver.cli;
 
+import com.lxy.qrcodereceiver.capture.ScreenGrabber;
+
 import java.awt.Rectangle;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,7 +14,8 @@ public record Options(
         boolean once,
         List<Path> images,
         boolean hotkeys,
-        boolean help) {
+        boolean help,
+        ScreenGrabber.Mode capture) {
 
     private static final long DEFAULT_INTERVAL_MS = 300;
 
@@ -23,6 +26,7 @@ public record Options(
         boolean once = false;
         boolean hotkeys = true;
         boolean help = false;
+        ScreenGrabber.Mode capture = ScreenGrabber.Mode.AUTO;
         List<Path> images = new ArrayList<>();
 
         for (int i = 0; i < args.length; i++) {
@@ -31,12 +35,15 @@ public record Options(
                 case "-h", "--help" -> help = true;
                 case "--once" -> once = true;
                 case "--no-hotkey" -> hotkeys = false;
+                case "--capture" -> capture = parseCapture(requireValue(args, ++i, "--capture"));
                 case "--out" -> outputDir = Path.of(requireValue(args, ++i, "--out"));
                 case "--interval" -> intervalMs = parseInterval(requireValue(args, ++i, "--interval"));
                 case "--region" -> region = parseRegion(requireValue(args, ++i, "--region"));
                 case "--image" -> images.add(Path.of(requireValue(args, ++i, "--image")));
                 default -> {
-                    if (arg.startsWith("--out=")) {
+                    if (arg.startsWith("--capture=")) {
+                        capture = parseCapture(requireValue(arg.substring("--capture=".length()), "--capture"));
+                    } else if (arg.startsWith("--out=")) {
                         outputDir = Path.of(requireValue(arg.substring("--out=".length()), "--out"));
                     } else if (arg.startsWith("--interval=")) {
                         intervalMs = parseInterval(requireValue(arg.substring("--interval=".length()), "--interval"));
@@ -50,7 +57,7 @@ public record Options(
                 }
             }
         }
-        return new Options(outputDir, intervalMs, region, once, List.copyOf(images), hotkeys, help);
+        return new Options(outputDir, intervalMs, region, once, List.copyOf(images), hotkeys, help, capture);
     }
 
     public static String usage() {
@@ -63,9 +70,11 @@ public record Options(
                 选项:
                   --out <目录>        输出目录（默认: ./received）
                   --interval <毫秒>   连续扫码间隔（默认: 300，最小 100）
-                  --region <x,y,w,h>  只扫描指定屏幕区域
+                  --region <x,y,w,h>  只扫描指定屏幕区域（Windows 原生截屏按物理像素）
                   --once              只截屏一次后退出（不启动界面与快捷键）
                   --image <文件>      从图片文件解码，可重复指定；指定后不启动界面
+                  --capture <模式>    auto / robot / native，默认 auto
+                                      Windows 默认 native：GDI 物理像素，显示缩放不为 100% 时更清晰
                   --no-hotkey         不注册全局快捷键
                   -h, --help          显示帮助
 
@@ -74,6 +83,14 @@ public record Options(
                   Ctrl+Alt+R  立即扫描一次
                   Esc         停止连续扫码
                 """;
+    }
+
+    private static ScreenGrabber.Mode parseCapture(String value) {
+        try {
+            return ScreenGrabber.Mode.parse(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("--capture 只支持 auto / robot / native: " + value);
+        }
     }
 
     private static String requireValue(String[] args, int index, String option) {

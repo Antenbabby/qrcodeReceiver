@@ -10,7 +10,8 @@ import java.util.logging.Logger;
 
 /**
  * 全局快捷键：Ctrl+Alt+Q 开始/停止，Ctrl+Alt+R 扫一次，Esc 停止。
- * macOS 需要在“系统设置 → 隐私与安全性 → 辅助功能”中授权。
+ * 注册失败时由 {@link com.lxy.qrcodereceiver.platform.Platform#hotkeyHint()} 给出平台相关说明：
+ * macOS 需要“辅助功能”授权；Windows 通常是热键被占用或当前会话不允许键盘钩子。
  */
 public final class HotkeyManager implements NativeKeyListener {
     private final Runnable onToggle;

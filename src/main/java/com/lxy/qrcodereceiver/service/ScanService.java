@@ -6,6 +6,7 @@ import com.lxy.qrcodereceiver.core.QrTransferSession;
 import com.lxy.qrcodereceiver.core.QrTransferSession.FeedResult;
 import com.lxy.qrcodereceiver.core.RestoredPayload;
 import com.lxy.qrcodereceiver.logging.ReceiverLog;
+import com.lxy.qrcodereceiver.platform.Platform;
 import com.lxy.qrcodereceiver.protocol.FrameParser;
 import com.lxy.qrcodereceiver.protocol.FrameSummary;
 
@@ -64,7 +65,8 @@ public final class ScanService {
         session.reset();
         lastFrameLog = null;
         lastFeedLog = null;
-        ReceiverLog.info("开始连续扫码：间隔 " + intervalMs + "ms，屏幕数 " + grabber.screenCount());
+        ReceiverLog.info("开始连续扫码：间隔 " + intervalMs + "ms，截屏方式 " + grabber.describe()
+                + "，屏幕数 " + grabber.screenCount());
         listener.onStatus("开始录屏扫码，等待二维码…");
         scanTask = executor.scheduleWithFixedDelay(() -> scanTick(false), 0, intervalMs, TimeUnit.MILLISECONDS);
     }
@@ -113,14 +115,14 @@ public final class ScanService {
             boolean sawFrame = false;
             List<BufferedImage> images = grabber.capture();
             if (images.isEmpty() || images.stream().allMatch(ScreenGrabber::isLikelyBlank)) {
-                ReceiverLog.warn("截屏结果为全黑，屏幕录制权限可能未生效");
-                listener.onError("截屏结果为全黑：macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”"
-                        + "为当前宿主应用授权，然后退出并重新打开该应用。");
+                ReceiverLog.warn("截屏结果为全黑。" + Platform.screenCaptureHint());
+                listener.onError("截屏结果为全黑。" + Platform.screenCaptureHint());
                 stopFromWorker();
                 return;
             }
             if (manual) {
-                ReceiverLog.info("截取到 " + images.size() + " 个屏幕，开始识别");
+                ReceiverLog.info("截取到 " + images.size() + " 个屏幕（"
+                        + ScreenGrabber.summarizeSizes(images) + "），开始识别");
             }
             for (BufferedImage image : images) {
                 long scanStarted = System.nanoTime();

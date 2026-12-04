@@ -1,5 +1,6 @@
 package com.lxy.qrcodereceiver.cli;
 
+import com.lxy.qrcodereceiver.capture.ScreenGrabber;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Rectangle;
@@ -21,6 +22,25 @@ class OptionsTest {
         assertTrue(options.hotkeys());
         assertFalse(options.once());
         assertTrue(options.images().isEmpty());
+        assertEquals(ScreenGrabber.Mode.AUTO, options.capture());
+    }
+
+    @Test
+    void parsesCaptureMode() {
+        assertEquals(ScreenGrabber.Mode.ROBOT,
+                Options.parse(new String[]{"--capture", "robot"}).capture());
+        assertEquals(ScreenGrabber.Mode.NATIVE,
+                Options.parse(new String[]{"--capture=native"}).capture());
+        assertEquals(ScreenGrabber.Mode.AUTO,
+                Options.parse(new String[]{"--capture", "auto"}).capture());
+    }
+
+    @Test
+    void rejectsUnknownCaptureMode() {
+        assertThrows(IllegalArgumentException.class,
+                () -> Options.parse(new String[]{"--capture", "magic"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> Options.parse(new String[]{"--capture"}));
     }
 
     @Test

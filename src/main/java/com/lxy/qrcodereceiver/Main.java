@@ -7,6 +7,7 @@ import com.lxy.qrcodereceiver.core.QrTransferSession;
 import com.lxy.qrcodereceiver.core.QrTransferSession.FeedResult;
 import com.lxy.qrcodereceiver.core.RestoredPayload;
 import com.lxy.qrcodereceiver.logging.ReceiverLog;
+import com.lxy.qrcodereceiver.platform.Platform;
 import com.lxy.qrcodereceiver.protocol.FrameParser;
 import com.lxy.qrcodereceiver.protocol.FrameSummary;
 import com.lxy.qrcodereceiver.protocol.PayloadType;
@@ -99,19 +100,28 @@ public final class Main {
 
     private static int runOnce(Options options, PrintStream out) {
         List<BufferedImage> images;
+        ScreenGrabber grabber;
         try {
-            images = new ScreenGrabber(options.region()).capture();
+            grabber = new ScreenGrabber(options.region(), options.capture());
         } catch (AWTException | SecurityException e) {
-            ReceiverLog.error("无法截屏: " + e.getMessage());
-            ReceiverLog.error("macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”为终端 / Java 授权。");
+            ReceiverLog.error("无法初始化截屏: " + e.getMessage());
+            ReceiverLog.error(Platform.screenCaptureHint());
+            return 1;
+        }
+        ReceiverLog.info("截屏方式: " + grabber.describe());
+        try {
+            images = grabber.capture();
+        } catch (RuntimeException | LinkageError e) {
+            ReceiverLog.error("无法截屏: " + e);
+            ReceiverLog.error(Platform.screenCaptureHint());
             return 1;
         }
         if (images.isEmpty() || images.stream().allMatch(ScreenGrabber::isLikelyBlank)) {
-            ReceiverLog.error("截屏结果为全黑：macOS 请到“系统设置 → 隐私与安全性 → 屏幕录制”"
-                    + "为当前宿主应用（如 Claude / Terminal / IDE）授权，然后退出并重新打开该应用。");
+            ReceiverLog.error("截屏结果为全黑。" + Platform.screenCaptureHint());
             return 1;
         }
-        ReceiverLog.info("截取到 " + images.size() + " 个屏幕");
+        ReceiverLog.info("截取到 " + images.size() + " 个屏幕（"
+                + ScreenGrabber.summarizeSizes(images) + "）");
         return finish(images, options, out);
     }
 

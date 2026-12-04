@@ -18,6 +18,7 @@
     <zxing.version>3.5.3</zxing.version>
     <zstd.version>1.5.5-11</zstd.version>
     <jnativehook.version>2.2.2</jnativehook.version>
+    <jna.version>5.14.0</jna.version>
     <junit.version>5.11.4</junit.version>
   </properties>
 
@@ -36,6 +37,17 @@
       <groupId>com.github.kwhat</groupId>
       <artifactId>jnativehook</artifactId>
       <version>${jnativehook.version}</version>
+    </dependency>
+    <!-- Windows 原生截屏（GDI BitBlt）：绕开 Java UI 缩放，拿到物理像素 -->
+    <dependency>
+      <groupId>net.java.dev.jna</groupId>
+      <artifactId>jna</artifactId>
+      <version>${jna.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.java.dev.jna</groupId>
+      <artifactId>jna-platform</artifactId>
+      <version>${jna.version}</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

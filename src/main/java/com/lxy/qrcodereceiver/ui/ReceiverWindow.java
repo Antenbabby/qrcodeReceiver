@@ -6,6 +6,7 @@ import com.lxy.qrcodereceiver.cli.Options;
 import com.lxy.qrcodereceiver.core.RestoredPayload;
 import com.lxy.qrcodereceiver.hotkey.HotkeyManager;
 import com.lxy.qrcodereceiver.logging.ReceiverLog;
+import com.lxy.qrcodereceiver.platform.Platform;
 import com.lxy.qrcodereceiver.protocol.PayloadType;
 import com.lxy.qrcodereceiver.service.Diagnostics;
 import com.lxy.qrcodereceiver.service.ResultSaver;
@@ -47,7 +48,7 @@ public final class ReceiverWindow extends JFrame {
     public ReceiverWindow(Options options) throws AWTException, IOException {
         super("QR 接收端");
         this.saver = new ResultSaver(options.outputDir());
-        this.grabber = new ScreenGrabber(options.region());
+        this.grabber = new ScreenGrabber(options.region(), options.capture());
         this.scanner = new QrScanner();
         this.scanService = new ScanService(grabber, scanner, options.intervalMs(), new UiListener());
         this.hotkeys = new HotkeyManager(this::toggleScan, this::scanOnce, this::stopScan);
@@ -60,12 +61,15 @@ public final class ReceiverWindow extends JFrame {
         contentArea.setWrapStyleWord(true);
         contentArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         contentArea.setText("""
-                热键: Ctrl+Alt+Q 开始/停止扫码 · Ctrl+Alt+R 扫一次 · Esc 停止
+                热键: """ + Platform.hotkeySummary() + """
+
                 输出目录: """ + saver.outputDir() + """
 
+                截屏方式: """ + grabber.describe() + """
+
+
                 详细日志见“运行日志”页和输出目录下的 qr-receiver.log。
-                首次在 macOS 使用时，请到“系统设置 → 隐私与安全性”中为终端 / Java
-                开启“屏幕录制”与“辅助功能”权限。
+                """ + Platform.firstRunHint() + """
                 """);
 
         logArea.setEditable(false);
@@ -99,6 +103,7 @@ public final class ReceiverWindow extends JFrame {
 
         ReceiverLog.addSink(logSink);
         ReceiverLog.info("界面启动，输出目录: " + saver.outputDir());
+        ReceiverLog.info("截屏方式: " + grabber.describe());
         ReceiverLog.info(hotkeyLabel.getText());
 
         addWindowListener(new java.awt.event.WindowAdapter() {
@@ -118,9 +123,9 @@ public final class ReceiverWindow extends JFrame {
         if (!options.hotkeys()) {
             hotkeyLabel.setText("全局快捷键已禁用 (--no-hotkey)");
         } else if (hotkeys.register()) {
-            hotkeyLabel.setText("全局快捷键已启用: Ctrl+Alt+Q 开始/停止 · Ctrl+Alt+R 扫一次 · Esc 停止");
+            hotkeyLabel.setText("全局快捷键已启用: " + Platform.hotkeySummary());
         } else {
-            hotkeyLabel.setText("全局快捷键不可用：请为终端 / Java 授予“辅助功能”权限，或直接使用窗口按钮");
+            hotkeyLabel.setText("全局快捷键不可用：" + Platform.hotkeyHint());
         }
         return hotkeyLabel;
     }

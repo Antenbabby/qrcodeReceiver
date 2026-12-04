@@ -2,6 +2,7 @@ package com.lxy.qrcodereceiver.service;
 
 import com.lxy.qrcodereceiver.capture.QrScanner;
 import com.lxy.qrcodereceiver.capture.ScreenGrabber;
+import com.lxy.qrcodereceiver.platform.Platform;
 import com.lxy.qrcodereceiver.protocol.DataFrame;
 import com.lxy.qrcodereceiver.protocol.Frame;
 import com.lxy.qrcodereceiver.protocol.FrameParser;
@@ -39,6 +40,7 @@ public final class Diagnostics {
         List<BufferedImage> images = grabber.capture();
         List<Path> captures = new ArrayList<>();
         StringBuilder summary = new StringBuilder();
+        boolean blankSeen = false;
 
         for (int i = 0; i < images.size(); i++) {
             BufferedImage image = images.get(i);
@@ -49,7 +51,8 @@ public final class Diagnostics {
             summary.append("屏幕 ").append(i).append(": ")
                     .append(image.getWidth()).append("x").append(image.getHeight());
             if (ScreenGrabber.isLikelyBlank(image)) {
-                summary.append("，全黑（录屏权限未生效）\n");
+                blankSeen = true;
+                summary.append("，全黑（没有取到画面）\n");
                 continue;
             }
             summary.append("，截屏正常\n");
@@ -88,6 +91,9 @@ public final class Diagnostics {
         }
         summary.append("若二维码数为 0，请确认二维码完整显示在当前桌面且尽量放大；")
                 .append("反色二维码已自动尝试。\n");
+        if (blankSeen) {
+            summary.append("全黑排查: ").append(Platform.screenCaptureHint()).append('\n');
+        }
         return new Report(summary.toString(), List.copyOf(captures));
     }
 }
